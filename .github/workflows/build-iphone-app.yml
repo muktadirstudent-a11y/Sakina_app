@@ -1,0 +1,41 @@
+name: Build iPhone app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Create the iPhone project
+        run: npx expo prebuild --platform ios --no-install
+      - name: Install iPhone libraries
+        run: pod install --project-directory=ios
+      - name: Build without signing (Sideloadly signs it with your Apple ID)
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -workspace ios/Sakina.xcworkspace -scheme Sakina -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tee build.log | grep -E "error:|warning: Signing|BUILD" || { tail -80 build.log; exit 1; }
+          test -d build/Build/Products/Release-iphoneos/Sakina.app
+      - name: Package as an .ipa
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Sakina.app Payload/
+          test -f Payload/Sakina.app/main.jsbundle
+          zip -qry Sakina.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sakina
+          path: Sakina.ipa
+          if-no-files-found: error
